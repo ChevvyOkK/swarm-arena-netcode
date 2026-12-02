@@ -405,3 +405,26 @@ TEST(integ_client_joins_and_snapshots_match_server_exactly) {
   CHECK(!c.latest_visible().food.empty() || !c.latest_visible().players.empty());
   server.stop();
 }
+
+TEST(sim_spawn_protection_and_radius_cap) {
+  Simulation sim;
+  sim.debug_clear_food();
+  std::vector<SimOut> out;
+  sim.on_join(1, "fresh", 0, out);  // newly spawned players are protected for kSpawnProtectTicks
+  const uint16_t fresh = sim.debug_id_of_session(1);
+  sim.debug_set(fresh, 1000, 1000, 20);
+  const uint16_t hunter = sim.debug_spawn(1000, 1000, 40, 0);
+  (void)hunter;
+  float x, y, r;
+  for (int i = 0; i < 30; ++i) sim.tick(out);
+  CHECK(sim.debug_player(fresh, x, y, r));  // protected: still alive although it is inside a bigger player
+  for (int i = 0; i < 40; ++i) sim.tick(out);
+  CHECK(!sim.debug_player(fresh, x, y, r));  // protection expired: eaten
+
+  // The radius is capped, so one player cannot grow without bound.
+  const uint16_t giant = sim.debug_spawn(2000, 2000, 190, 0);
+  sim.debug_spawn(2000, 2000, 100, 0);
+  sim.tick(out);
+  CHECK(sim.debug_player(giant, x, y, r));
+  CHECK_NEAR(r, kMaxRadius, 0.001);
+}

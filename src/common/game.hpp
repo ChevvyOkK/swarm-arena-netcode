@@ -17,6 +17,10 @@ constexpr int kFoodCount = 200;
 constexpr float kEatSizeRatio = 1.15f;  // eater must be 15% bigger
 constexpr float kBaseSpeed = 6.0f;      // units per simulation step at kBaseRadius
 constexpr float kEatGainFactor = 0.5f;  // eater gains half of victim radius
+// Deviations from the original Rust rules (found by the 200/500-bot benchmark: without them one
+// player grows without bound and the world degenerates into constant death/respawn):
+constexpr float kMaxRadius = 200.0f;      // radius cap
+constexpr uint32_t kSpawnProtectTicks = 60;  // a freshly spawned player cannot be eaten for 2 s
 
 constexpr int kTickHz = 30;
 constexpr double kTickDt = 1.0 / kTickHz;

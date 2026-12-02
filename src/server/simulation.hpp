@@ -86,6 +86,7 @@ class Simulation {
     uint8_t view_frac = 0;
     bool parked = false;
     uint32_t parked_tick = 0;
+    uint32_t protected_until = 0;  // spawn protection: cannot be eaten while tick < this
   };
   struct HistPos {
     uint16_t id;

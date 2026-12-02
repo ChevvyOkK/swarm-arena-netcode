@@ -154,6 +154,7 @@ void Simulation::on_join(uint32_t session, const std::string& name, uint64_t res
       np.session = session;
       np.resume_key = rng_() | 1u;
       np.spawn_tick = tick_ + 1;
+      np.protected_until = tick_ + kSpawnProtectTicks;
       id = np.id;
       auto it = std::lower_bound(players_.begin(), players_.end(), id,
                                  [](const Player& a, uint16_t k) { return a.id < k; });
@@ -258,6 +259,7 @@ void Simulation::resolve_collisions(std::vector<SimOut>& out) {
     for (size_t a = 0; a < n; ++a) {
       if (a == b || eaten_by[a] >= 0) continue;
       const Player& v = players_[a];
+      if (tick_ < v.protected_until) continue;
       if (e.radius < v.radius * kEatSizeRatio) continue;
       float vx = v.x, vy = v.y;
       if (rewind) rewound_pos(v.id, view, vx, vy);
@@ -282,7 +284,7 @@ void Simulation::resolve_collisions(std::vector<SimOut>& out) {
       out.push_back(std::move(o));
     }
   }
-  for (size_t i = 0; i < n; ++i) players_[i].radius += gain[i];
+  for (size_t i = 0; i < n; ++i) players_[i].radius = std::min(players_[i].radius + gain[i], kMaxRadius);
   for (uint16_t id : victims) remove_player(id, out);
 }
 
@@ -314,7 +316,7 @@ void Simulation::tick(std::vector<SimOut>& out) {
       if (p.parked) continue;
       const float r = p.radius + kFoodRadius;
       if (dist2(p.x, p.y, fx, fy) < r * r) {
-        p.radius += kFoodGrowth;
+        p.radius = std::min(p.radius + kFoodGrowth, kMaxRadius);
         eaten.push_back(f.id);
         break;
       }
