@@ -149,8 +149,7 @@ int main(int argc, char** argv) {
     deaths += c.stats().deaths;
     reconnects += c.stats().reconnects;
   }
-  std::printf("clients active at end: %zu/%d, total deaths during run: %llu, reconnects: %llu, reliable backlog (sum): %zu
-",
+  std::printf("clients active at end: %zu/%d, total deaths during run: %llu, reconnects: %llu, reliable backlog (sum): %zu\n",
               active, bots_n, static_cast<unsigned long long>(deaths), static_cast<unsigned long long>(reconnects), backlog);
 
   std::vector<float> ticks(server.tick_times_us().begin() + static_cast<long>(n0),
