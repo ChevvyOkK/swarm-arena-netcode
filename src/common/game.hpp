@@ -29,7 +29,7 @@ constexpr size_t kMaxVisibleFood = 48;
 constexpr size_t kSnapshotRing = 64;      // server keeps this many ticks of snapshots
 constexpr uint32_t kBaselineMaxAge = 32;  // delta baselines older than this fall back to full
 constexpr uint32_t kMaxRewindTicks = 10;  // lag compensation cap (~333 ms)
-constexpr size_t kMaxInputsPerPacket = 6;
+constexpr size_t kMaxInputsPerPacket = 8;
 
 // Positions and radii travel as uint16 in units of 0.05 (world 3000 -> 60000).
 constexpr float kQuantum = 0.05f;
