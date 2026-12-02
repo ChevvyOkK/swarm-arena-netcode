@@ -73,6 +73,7 @@ class Client {
   }
   const Transport& transport() const { return transport_; }
   size_t known_names() const { return names_.size(); }
+  size_t reliable_in_flight() const { return conn_ ? conn_->reliable_in_flight() : 0; }
 
  private:
   void handle(const std::vector<uint8_t>& buf, Clock::time_point now);
