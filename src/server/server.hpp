@@ -72,6 +72,8 @@ class Server {
   size_t connection_count() const { return conn_count_.load(); }
   uint64_t bytes_sent() const { return transport_.bytes_sent(); }
   uint64_t bytes_received() const { return transport_.bytes_received(); }
+  uint64_t packets_received() const { return transport_.packets_received(); }
+  uint64_t packets_sent() const { return transport_.packets_sent(); }
   uint32_t current_tick() const { return tick_.load(); }
   uint64_t dropped_inputs() const { return dropped_inputs_.load(); }
 

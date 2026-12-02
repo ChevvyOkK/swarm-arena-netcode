@@ -42,10 +42,10 @@ void Transport::flush() {
 
 bool Transport::recv_from(std::vector<uint8_t>& buf, Endpoint& from) {
   if (!conditioned_) {
-    buf.resize(kRecvBuffer);
-    const int n = sock_.recv_from(buf.data(), buf.size(), from);
+    uint8_t raw[kRecvBuffer];
+    const int n = sock_.recv_from(raw, sizeof(raw), from);
     if (n < 0) return false;
-    buf.resize(static_cast<size_t>(n));
+    buf.assign(raw, raw + n);
     bytes_recv_.fetch_add(static_cast<uint64_t>(n), std::memory_order_relaxed);
     packets_recv_.fetch_add(1, std::memory_order_relaxed);
     return true;

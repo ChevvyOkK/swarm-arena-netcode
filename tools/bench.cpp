@@ -124,10 +124,12 @@ int main(int argc, char** argv) {
 
   const size_t n0 = server.ticks_recorded();
   const uint64_t tx0 = server.bytes_sent(), rx0 = server.bytes_received();
+  const uint64_t prx0 = server.packets_received(), ptx0 = server.packets_sent();
   const auto t0 = Clock::now();
   std::this_thread::sleep_for(std::chrono::seconds(seconds));
   const size_t n1 = server.ticks_recorded();
   const uint64_t tx1 = server.bytes_sent(), rx1 = server.bytes_received();
+  const uint64_t prx1 = server.packets_received(), ptx1 = server.packets_sent();
   const double elapsed = std::chrono::duration<double>(Clock::now() - t0).count();
   const size_t connected = server.connection_count();
   const uint64_t dropped_inputs = server.dropped_inputs();
@@ -148,6 +150,8 @@ int main(int argc, char** argv) {
   const double p50 = percentile(ticks, 0.50), p95 = percentile(ticks, 0.95), p99 = percentile(ticks, 0.99);
   const double pmax = ticks.empty() ? 0 : *std::max_element(ticks.begin(), ticks.end());
   const double down_bps = static_cast<double>(tx1 - tx0) / elapsed / bots_n;
+  const double up_pps = static_cast<double>(prx1 - prx0) / elapsed / bots_n;
+  const double down_pps = static_cast<double>(ptx1 - ptx0) / elapsed / bots_n;
   const double up_bps = static_cast<double>(rx1 - rx0) / elapsed / bots_n;
 
   std::printf("bots=%d connected=%zu all_joined=%d threads=%zu lag_comp=%d window=%.1fs ticks=%zu\n", bots_n,
@@ -156,6 +160,7 @@ int main(int argc, char** argv) {
               p95, p99, pmax, over);
   std::printf("bandwidth per client: server->client %.0f B/s (%.2f kbit/s), client->server %.0f B/s\n", down_bps,
               down_bps * 8 / 1000.0, up_bps);
+  std::printf("packets per client per second: server->client %.1f, client->server %.1f (ideal: 30 each; lower client->server means the load generator is saturated)\n", down_pps, up_pps);
   std::printf("dropped_inputs=%llu cpu=\"%s\" hw_threads=%u compiler=\"%s\"\n",
               static_cast<unsigned long long>(dropped_inputs), cpu_model().c_str(), hw, compiler().c_str());
 
@@ -166,10 +171,10 @@ int main(int argc, char** argv) {
                   "{\"bots\":%d,\"connected\":%zu,\"all_joined\":%s,\"serialize_threads\":%zu,\"lag_comp\":%s,"
                   "\"window_s\":%.1f,\"ticks\":%zu,\"tick_us\":{\"mean\":%.1f,\"p50\":%.1f,\"p95\":%.1f,"
                   "\"p99\":%.1f,\"max\":%.1f,\"over_budget\":%zu},\"down_Bps_per_client\":%.0f,"
-                  "\"up_Bps_per_client\":%.0f,\"dropped_inputs\":%llu,\"hw_threads\":%u,\"cpu\":\"%s\","
+                  "\"up_Bps_per_client\":%.0f,\"down_pps\":%.1f,\"up_pps\":%.1f,\"dropped_inputs\":%llu,\"hw_threads\":%u,\"cpu\":\"%s\","
                   "\"compiler\":\"%s\"}\n",
                   bots_n, connected, joined ? "true" : "false", threads, lag ? "true" : "false", elapsed,
-                  ticks.size(), mean, p50, p95, p99, pmax, over, down_bps, up_bps,
+                  ticks.size(), mean, p50, p95, p99, pmax, over, down_bps, up_bps, down_pps, up_pps,
                   static_cast<unsigned long long>(dropped_inputs), hw, cpu_model().c_str(), compiler().c_str());
     out << buf;
   }
