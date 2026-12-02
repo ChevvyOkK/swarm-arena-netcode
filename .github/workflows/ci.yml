@@ -46,7 +46,7 @@ jobs:
       matrix:
         include:
           - name: asan-ubsan
-            san: "address;undefined"
+            san: "address,undefined"
           - name: tsan
             san: thread
     steps:

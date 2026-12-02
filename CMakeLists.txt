@@ -8,7 +8,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-set(SA_SANITIZE "" CACHE STRING "Sanitizers: address;undefined or thread")
+set(SA_SANITIZE "" CACHE STRING "Sanitizers: address,undefined or thread")
 
 find_package(Threads REQUIRED)
 

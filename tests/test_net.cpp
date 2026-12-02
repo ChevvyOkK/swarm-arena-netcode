@@ -168,7 +168,7 @@ TEST(connection_reliable_in_order_exactly_once_under_loss) {
   std::mt19937 rng(7);
   std::bernoulli_distribution lose(0.30);
   std::vector<Connection::Incoming> at_b, at_a;
-  for (int step = 0; step < 3000 && a.reliable_in_flight() > 0; ++step) {
+  for (int step = 0; step < 400; ++step) {
     now += ms(10);
     exchange(a, b, now, lose(rng), at_b);
     exchange(b, a, now, lose(rng), at_a);
@@ -214,11 +214,27 @@ TEST(connection_rtt_estimate) {
   auto now = Clock::now();
   Connection a(1, ep, now), b(1, ep, now);
   std::vector<Connection::Incoming> d;
+  auto make = [&](Connection& c) {
+    std::vector<uint8_t> p;
+    ByteWriter w(p);
+    c.write_header(w, now);
+    w.u8(0);
+    return p;
+  };
+  auto deliver = [&](Connection& c, const std::vector<uint8_t>& p) {
+    ByteReader r(p.data(), p.size());
+    PacketType t;
+    read_outer(r, t);
+    r.u32();
+    return c.on_packet(r, now, d);
+  };
   for (int i = 0; i < 20; ++i) {
-    exchange(a, b, now, false, d);  // A -> B at t
-    now += ms(25);                  // one-way 25 ms
-    exchange(b, a, now, false, d);  // B -> A (acks A's packet)
+    auto pa = make(a);   // A sends at t
+    now += ms(25);       // one-way 25 ms
+    deliver(b, pa);
+    auto pb = make(b);   // B replies (acks A's packet) at t+25
     now += ms(25);
+    deliver(a, pb);      // A receives at t+50
   }
   CHECK_NEAR(a.rtt_ms(), 50.0, 1.0);
 }
