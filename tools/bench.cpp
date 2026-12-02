@@ -95,7 +95,9 @@ int main(int argc, char** argv) {
     }
   }
 
-  // Bots are driven by a few threads; each sweeps its slice every ~2 ms.
+  // Bots are driven by a few threads; each sweeps its slice every ~8 ms. (A 2 ms sweep
+// made the bots busy-poll hundreds of thousands of empty recv() calls per second
+// and saturate the 4-vCPU runner, which starved the clients, not the server.)
   const unsigned hw = std::max(1u, std::thread::hardware_concurrency());
   const int drivers = static_cast<int>(std::max(1u, std::min(4u, hw / 2)));
   std::atomic<bool> run{true};
@@ -105,7 +107,7 @@ int main(int argc, char** argv) {
       while (run.load()) {
         const auto now = Clock::now();
         for (int i = d; i < bots_n; i += drivers) bots[static_cast<size_t>(i)]->update(now);
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        std::this_thread::sleep_for(std::chrono::milliseconds(8));
       }
     });
   }
