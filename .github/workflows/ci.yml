@@ -34,9 +34,9 @@ jobs:
       - name: Build
         run: cmake --build build --config Release --parallel
       - name: Unit tests
-        run: ctest --test-dir build -C Release -R unit --output-on-failure
+        run: ctest --test-dir build -C Release -R unit --output-on-failure -V
       - name: Integration tests
-        run: ctest --test-dir build -C Release -R integration --output-on-failure
+        run: ctest --test-dir build -C Release -R integration --output-on-failure -V
 
   sanitizers:
     name: ${{ matrix.name }}
@@ -59,4 +59,4 @@ jobs:
         env:
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
           TSAN_OPTIONS: halt_on_error=1
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build --output-on-failure -V

@@ -356,13 +356,13 @@ void Server::sim_loop() {
     const auto t1 = Clock::now();
     tick_us_.push_back(std::chrono::duration<float, std::micro>(t1 - t0).count());
     ticks_recorded_.store(tick_us_.size());
-    tick_.store(sim_.tick_number());
 
     if (cfg_.publish_snapshots) {
       std::lock_guard<std::mutex> lk(pub_m_);
       published_.push_back(sim_.latest());
       if (published_.size() > kSnapshotRing) published_.pop_front();
     }
+    tick_.store(sim_.tick_number());  // after publishing: current_tick() is always queryable
 
     // Fixed-rate pacing without drift; if we fall far behind, resynchronize
     // instead of bursting ticks.
