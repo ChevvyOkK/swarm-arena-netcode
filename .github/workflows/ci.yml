@@ -60,3 +60,39 @@ jobs:
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
           TSAN_OPTIONS: halt_on_error=1
         run: ctest --test-dir build --output-on-failure -V
+
+  bench:
+    name: benchmarks (ubuntu, gcc, Release)
+    runs-on: ubuntu-latest
+    needs: build-test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
+          cmake --build build --parallel
+      - name: Runner hardware
+        run: |
+          echo "nproc: $(nproc)"
+          lscpu | grep -E "Model name|^CPU\(s\)|Thread|MHz" || true
+          grep MemTotal /proc/meminfo
+          g++ --version | head -1
+      - name: Run benchmarks
+        run: |
+          ulimit -n 8192
+          for n in 50 200 500; do
+            ./build/swarm_bench --bots $n --warmup 6 --seconds 20 --json bench-results.jsonl | tee -a bench-results.txt
+          done
+          ./build/swarm_bench --bots 500 --threads 3 --warmup 6 --seconds 20 --json bench-results.jsonl | tee -a bench-results.txt
+      - name: Publish summary
+        run: |
+          echo '### Benchmarks' >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          { lscpu | grep -E "Model name|^CPU\(s\)"; cat bench-results.txt; } >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bench-results
+          path: |
+            bench-results.jsonl
+            bench-results.txt
