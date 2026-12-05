@@ -37,6 +37,9 @@ endif()
 add_executable(swarm_server src/server/main.cpp)
 target_link_libraries(swarm_server PRIVATE sa_core)
 
+add_executable(swarm_trace tools/trace.cpp)
+target_link_libraries(swarm_trace PRIVATE sa_core)
+
 file(GLOB SA_TEST_SOURCES CONFIGURE_DEPENDS tests/*.cpp)
 add_executable(sa_tests ${SA_TEST_SOURCES})
 target_link_libraries(sa_tests PRIVATE sa_core)
