@@ -61,6 +61,25 @@ jobs:
           TSAN_OPTIONS: halt_on_error=1
         run: ctest --test-dir build --output-on-failure -V
 
+  packet-fuzz:
+    name: Packet decoder fuzzing (Clang + ASan/UBSan)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B fuzz-build -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSA_FUZZ_PACKETS=ON
+      - run: cmake --build fuzz-build --target swarm_fuzz_seeds swarm_packet_fuzz --parallel
+      - name: Generate the corpus and fuzz
+        run: |
+          ./fuzz-build/swarm_fuzz_seeds fuzz-results/corpus
+          ./fuzz-build/swarm_packet_fuzz -seed=4529 -max_len=1472 -timeout=5 -runs=20000 -artifact_prefix=fuzz-results/ fuzz-results/corpus
+      - name: Preserve failing inputs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: swarm-fuzz-failure
+          path: fuzz-results/*-*
+          if-no-files-found: ignore
+
   bench:
     name: benchmarks (ubuntu, gcc, Release)
     runs-on: ubuntu-latest

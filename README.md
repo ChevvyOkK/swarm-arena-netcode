@@ -36,6 +36,23 @@
 строке. Время ожидания следующего тика в него не входит. Для измерения производительности сервера
 под нагрузкой используйте отдельный `swarm_bench`.
 
+### Фаззинг декодера
+
+Clang с libFuzzer, ASan и UBSan проверяет внешний заголовок, секцию надёжных сообщений и полные
+снимки и дельты. Начальный корпус создают сериализаторы протокола. Фаззер проверяет, что повтор
+принятого пакета не доставляет сообщение второй раз, а декодированный снимок содержит уникальные
+отсортированные идентификаторы. UDP-сокеты в этом тесте не открываются.
+
+```bash
+cmake -S . -B fuzz-build -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSA_FUZZ_PACKETS=ON
+cmake --build fuzz-build --target swarm_fuzz_seeds swarm_packet_fuzz --parallel
+./fuzz-build/swarm_fuzz_seeds fuzz-results/corpus
+./fuzz-build/swarm_packet_fuzz -seed=4529 -max_len=1472 -timeout=5 -runs=20000 -artifact_prefix=fuzz-results/ fuzz-results/corpus
+```
+
+На Windows x64 укажите `clang++.exe` из LLVM-MinGW, добавьте его `bin` в `PATH` и запускайте
+файлы с расширением `.exe`. Сетевую интеграцию и многопоточность проверяют отдельные тесты.
+
 | Область | Что сделано |
 | --- | --- |
 | Транспорт | UDP-сокеты (POSIX и Winsock) через тонкую обёртку, `Transport` с conditioner'ом на обоих направлениях |
