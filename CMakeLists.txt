@@ -45,7 +45,7 @@ if(EMSCRIPTEN)
   target_link_libraries(swarm PRIVATE sa_core)
   set_target_properties(swarm PROPERTIES SUFFIX ".js")
   target_link_options(swarm PRIVATE -O2 -sMODULARIZE=1 -sEXPORT_NAME=SwarmModule -sENVIRONMENT=web
-    -sALLOW_MEMORY_GROWTH=1 -sSINGLE_FILE=1 -sEXPORTED_RUNTIME_METHODS=HEAPF32 -sFILESYSTEM=0)
+    -sALLOW_MEMORY_GROWTH=1 -sSINGLE_FILE=1 -sEXPORTED_RUNTIME_METHODS=HEAPF32)
   return()
 endif()
 

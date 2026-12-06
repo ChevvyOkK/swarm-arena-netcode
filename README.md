@@ -15,6 +15,7 @@ The documents under `docs/` (protocol, ADRs, reviews, interview notes) are writt
 ## Contents
 
 - [What is here](#what-is-here)
+- [Live demo](#live-demo)
 - [Architecture](#architecture)
 - [How it works](#how-it-works)
 - [Benchmarks](#benchmarks)
@@ -67,6 +68,14 @@ the files with the `.exe` extension. Network integration and multithreading are 
 | Client           | headless library and bot: **prediction + reconciliation**, **entity interpolation** (3 ticks = 100 ms), automatic reconnect                                                                                                   |
 | Lag compensation | the server rewinds the victim's position to the tick the eating player saw (limited to 10 ticks)                                                                                                                              |
 | Verification     | 31 tests (24 unit and 7 integration), benchmarks in CI                                                                                                                                                                        |
+
+## Live demo
+
+**[Open the live demo](https://chevvyokk.github.io/swarm-arena-netcode/)** - a static page, nothing to install.
+
+The page runs the server, a mouse-controlled player and up to 150 bots inside the browser. The server simulation, snapshot codec, handshake, `Connection`, `Client`, `Predictor`, `Interpolator` and `Conditioner` are this repository's C++ sources compiled to WebAssembly with Emscripten (see [`web/demo.cpp`](web/demo.cpp)); they are not reimplemented in JavaScript. JavaScript only draws the canvas and the charts. Sliders change loss (0-30%), latency (0-200 ms) and jitter live; toggles switch prediction, interpolation and lag compensation so you can see what breaks without each. Server truth, your client's view and your predicted circle are separate layers, and charts show RTT, observed loss, reconciliation error and server tick time.
+
+What differs from the native build, honestly: datagrams travel through an in-memory network (`src/net/memnet.hpp`) instead of UDP sockets, and the server is driven by `Server::pump()` on the page's main thread instead of its two threads. The prediction and interpolation toggles change what is drawn (the client keeps computing both); lag compensation is a real server-side switch. Built and deployed by [`pages.yml`](.github/workflows/pages.yml).
 
 ## Architecture
 
@@ -195,6 +204,7 @@ src/common    bytes, protocol, SipHash, snapshot codec, game rules
 src/net       UDP socket, conditioner, transport, Connection (ack, reliable channel)
 src/server    server (two threads), simulation, SPSC queue, thread pool
 src/client    Client, Predictor, Interpolator, Bot
+web           WebAssembly demo (demo.cpp host + index.html renderer)
 tools/bench.cpp   benchmark
 tests         unit and integration tests
 docs          protocol.md, adr/, interview-notes.md, review-M1..M4.md
