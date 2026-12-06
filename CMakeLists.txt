@@ -9,6 +9,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 set(SA_SANITIZE "" CACHE STRING "Sanitizers: address,undefined or thread")
+option(SA_FUZZ_PACKETS "Build the packet decoder fuzz target with Clang" OFF)
 
 find_package(Threads REQUIRED)
 
@@ -37,6 +38,9 @@ endif()
 add_executable(swarm_server src/server/main.cpp)
 target_link_libraries(swarm_server PRIVATE sa_core)
 
+add_executable(swarm_trace tools/trace.cpp)
+target_link_libraries(swarm_trace PRIVATE sa_core)
+
 file(GLOB SA_TEST_SOURCES CONFIGURE_DEPENDS tests/*.cpp)
 add_executable(sa_tests ${SA_TEST_SOURCES})
 target_link_libraries(sa_tests PRIVATE sa_core)
@@ -49,3 +53,34 @@ endif()
 enable_testing()
 add_test(NAME unit COMMAND sa_tests --exclude integ_)
 add_test(NAME integration COMMAND sa_tests --filter integ_)
+
+if(SA_FUZZ_PACKETS)
+  if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR MSVC)
+    message(FATAL_ERROR "SA_FUZZ_PACKETS requires Clang with libFuzzer")
+  endif()
+  add_executable(swarm_fuzz_seeds tests/fuzz/seeds.cpp)
+  target_link_libraries(swarm_fuzz_seeds PRIVATE sa_core)
+
+  add_executable(swarm_packet_fuzz tests/fuzz/packets.cpp
+    src/common/protocol.cpp src/common/snapshot.cpp src/net/connection.cpp)
+  target_include_directories(swarm_packet_fuzz PRIVATE src)
+  target_compile_options(swarm_packet_fuzz PRIVATE
+    -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
+  target_link_options(swarm_packet_fuzz PRIVATE -fsanitize=address,undefined)
+  if(MINGW)
+    # LLVM-MinGW supplies libFuzzer, but its driver rejects -fsanitize=fuzzer.
+    execute_process(COMMAND "${CMAKE_CXX_COMPILER}" -print-resource-dir
+      OUTPUT_VARIABLE clang_resource OUTPUT_STRIP_TRAILING_WHITESPACE RESULT_VARIABLE resource_rc)
+    set(fuzzer_runtime "${clang_resource}/lib/windows/libclang_rt.fuzzer-x86_64.a")
+    if(NOT resource_rc EQUAL 0 OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|x86_64)$"
+        OR NOT EXISTS "${fuzzer_runtime}")
+      message(FATAL_ERROR "On MinGW use the x64 LLVM-MinGW toolchain with libFuzzer")
+    endif()
+    target_compile_options(swarm_packet_fuzz PRIVATE
+      -fsanitize-coverage=inline-8bit-counters,pc-table,trace-cmp)
+    target_link_libraries(swarm_packet_fuzz PRIVATE "${fuzzer_runtime}" dbghelp psapi)
+  else()
+    target_compile_options(swarm_packet_fuzz PRIVATE -fsanitize=fuzzer)
+    target_link_options(swarm_packet_fuzz PRIVATE -fsanitize=fuzzer)
+  endif()
+endif()
