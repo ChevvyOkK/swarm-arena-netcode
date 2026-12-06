@@ -11,7 +11,12 @@ endif()
 set(SA_SANITIZE "" CACHE STRING "Sanitizers: address,undefined or thread")
 option(SA_FUZZ_PACKETS "Build the packet decoder fuzz target with Clang" OFF)
 
-find_package(Threads REQUIRED)
+if(EMSCRIPTEN)
+  # The browser demo is single-threaded (see web/demo.cpp); only sa_core and the demo are built.
+  add_library(Threads::Threads INTERFACE IMPORTED)
+else()
+  find_package(Threads REQUIRED)
+endif()
 
 file(GLOB_RECURSE SA_CORE_SOURCES CONFIGURE_DEPENDS
   src/common/*.cpp src/net/*.cpp src/server/*.cpp src/client/*.cpp)
@@ -33,6 +38,15 @@ else()
     target_compile_options(sa_core PUBLIC -fsanitize=${SA_SANITIZE} -fno-omit-frame-pointer -g)
     target_link_options(sa_core PUBLIC -fsanitize=${SA_SANITIZE})
   endif()
+endif()
+
+if(EMSCRIPTEN)
+  add_executable(swarm web/demo.cpp)
+  target_link_libraries(swarm PRIVATE sa_core)
+  set_target_properties(swarm PROPERTIES SUFFIX ".js")
+  target_link_options(swarm PRIVATE -O2 -sMODULARIZE=1 -sEXPORT_NAME=SwarmModule -sENVIRONMENT=web
+    -sALLOW_MEMORY_GROWTH=1 -sSINGLE_FILE=1 -sEXPORTED_RUNTIME_METHODS=HEAPF32 -sFILESYSTEM=0)
+  return()
 endif()
 
 add_executable(swarm_server src/server/main.cpp)

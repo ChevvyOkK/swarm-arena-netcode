@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SwarmArena Netcode - live demo</title>
+<style>
+  :root { --bg:#0f1318; --panel:#171d25; --line:#2a3340; --fg:#d7dee8; --mute:#8896a8;
+          --truth:#e8b84a; --pred:#4fd1a5; --interp:#6aa8ff; --raw:#ff7a8a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.4 system-ui, Segoe UI, sans-serif; }
+  header { padding:14px 18px 6px; }
+  h1 { margin:0; font-size:18px; }
+  header p { margin:4px 0 0; color:var(--mute); max-width:980px; }
+  header a { color:var(--interp); }
+  main { display:grid; grid-template-columns: minmax(0,1fr) 300px; gap:14px; padding:10px 18px 18px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px; }
+  #stage { width:100%; aspect-ratio: 3 / 2; display:block; background:#0b0f14; border-radius:6px; touch-action:none; cursor:crosshair; }
+  .charts { display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap:10px; margin-top:10px; }
+  .chart { background:#0b0f14; border:1px solid var(--line); border-radius:6px; padding:6px 8px; }
+  .chart h3 { margin:0 0 2px; font-size:12px; font-weight:600; color:var(--mute); display:flex; justify-content:space-between; }
+  .chart h3 b { color:var(--fg); font-variant-numeric: tabular-nums; }
+  .chart canvas { width:100%; height:70px; display:block; }
+  .ctl { margin:0 0 10px; }
+  .ctl label { display:flex; justify-content:space-between; color:var(--mute); }
+  .ctl label b { color:var(--fg); font-variant-numeric: tabular-nums; }
+  input[type=range] { width:100%; }
+  h2 { margin:14px 0 6px; font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--mute); }
+  h2:first-child { margin-top:0; }
+  .tg { display:flex; gap:8px; align-items:flex-start; margin:0 0 8px; }
+  .tg input { margin-top:3px; }
+  .tg small { display:block; color:var(--mute); }
+  .sw { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; }
+  button { background:#232c38; color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:5px 9px; cursor:pointer; }
+  button:hover { background:#2c3745; }
+  .presets { display:flex; gap:6px; flex-wrap:wrap; }
+  #status { color:var(--mute); font-size:12px; margin-top:8px; }
+  #err { color:#ff8080; display:none; padding:12px; }
+  footer { padding:0 18px 20px; color:var(--mute); font-size:12px; max-width:1000px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>SwarmArena Netcode - live demo</h1>
+  <p>The authoritative server, the bot/player clients, the handshake, delta snapshots, prediction, reconciliation, interpolation and
+  lag compensation below are the <b>C++20 sources of this repository compiled to WebAssembly</b>; they talk through an in-memory
+  datagram network with the same network conditioner the native tests use. Move the mouse to steer the player.
+  <a href="https://github.com/ChevvyOkK/swarm-arena-netcode">Source on GitHub</a>.</p>
+</header>
+<div id="err" class="panel"></div>
+<main>
+  <section>
+    <div class="panel">
+      <canvas id="stage" width="900" height="600"></canvas>
+      <div id="status">Loading WebAssembly...</div>
+      <div class="charts">
+        <div class="chart"><h3>Round-trip time (ms) <b id="v-rtt"></b></h3><canvas id="c-rtt" width="440" height="70"></canvas></div>
+        <div class="chart"><h3>Packet loss, observed (%) <b id="v-loss"></b></h3><canvas id="c-loss" width="440" height="70"></canvas></div>
+        <div class="chart"><h3>Reconciliation error (world units) <b id="v-rec"></b></h3><canvas id="c-rec" width="440" height="70"></canvas></div>
+        <div class="chart"><h3>Server tick time (ms) <b id="v-tick"></b></h3><canvas id="c-tick" width="440" height="70"></canvas></div>
+      </div>
+    </div>
+  </section>
+  <aside class="panel">
+    <h2>Network conditioner (per direction)</h2>
+    <div class="ctl"><label>Packet loss <b id="o-loss"></b></label><input id="loss" type="range" min="0" max="30" step="1" value="5"></div>
+    <div class="ctl"><label>Latency <b id="o-lat"></b></label><input id="lat" type="range" min="0" max="200" step="5" value="60"></div>
+    <div class="ctl"><label>Jitter <b id="o-jit"></b></label><input id="jit" type="range" min="0" max="100" step="5" value="15"></div>
+    <div class="ctl"><label>Bots <b id="o-bots"></b></label><input id="bots" type="range" min="0" max="150" step="1" value="12"></div>
+    <div class="presets">
+      <button data-p="0,0,0">Ideal</button>
+      <button data-p="2,40,10">Good</button>
+      <button data-p="10,100,30">Bad Wi-Fi</button>
+      <button data-p="30,200,60">Awful</button>
+    </div>
+    <h2>Techniques</h2>
+    <label class="tg"><input id="t-pred" type="checkbox" checked><span>Client-side prediction + reconciliation<small>Off: your own circle is drawn at the last server snapshot, so it trails your mouse by about one round trip.</small></span></label>
+    <label class="tg"><input id="t-interp" type="checkbox" checked><span>Entity interpolation (100 ms buffer)<small>Off: other players are drawn at the newest snapshot position, so they step at 30 Hz and freeze on lost snapshots.</small></span></label>
+    <label class="tg"><input id="t-lag" type="checkbox" checked><span>Server lag compensation<small>Off: the server decides who ate whom at the current tick, ignoring what the eater saw. The effect is statistical and hard to see by eye.</small></span></label>
+    <h2>Layers</h2>
+    <label class="tg"><input id="l-truth" type="checkbox" checked><span><i class="sw" style="background:var(--truth)"></i>Server truth (outlines)</span></label>
+    <label class="tg"><input id="l-client" type="checkbox" checked><span><i class="sw" style="background:var(--interp)"></i>What your client shows (others)</span></label>
+    <label class="tg"><input id="l-self" type="checkbox" checked><span><i class="sw" style="background:var(--pred)"></i>Your circle (predicted or snapshot)</span></label>
+    <div id="stats" style="color:var(--mute);font-size:12px;margin-top:8px"></div>
+  </aside>
+</main>
+<footer>
+  Latency is one-way and applied to each client's uplink and downlink (RTT is about twice the slider). The conditioner is applied to every
+  client, not only yours. Server tick time is measured inside the wasm module and is limited by the browser's timer resolution.
+  The server runs on the page's main thread (no threads in WebAssembly here); the native server uses an I/O thread and a simulation thread.
+  Rendering and charts are plain JavaScript; they read a flat frame buffer exported by <code>web/demo.cpp</code>.
+</footer>
+<script src="swarm.js"></script>
+<script>
+(async function () {
+  const $ = id => document.getElementById(id);
+  const fail = m => { const e = $('err'); e.style.display = 'block'; e.textContent = m; $('status').textContent = ''; };
+  let M;
+  try { M = await SwarmModule(); } catch (e) { fail('Could not start WebAssembly: ' + e); return; }
+  if (!M._demo_init()) { fail('demo_init failed'); return; }
+
+  const H = 24, WORLD = 3000, SCALE = 0.55;
+  const cv = $('stage'), ctx = cv.getContext('2d');
+  let mouse = { x: cv.width / 2, y: cv.height / 2 };
+  cv.addEventListener('pointermove', e => {
+    const r = cv.getBoundingClientRect();
+    mouse.x = (e.clientX - r.left) * cv.width / r.width;
+    mouse.y = (e.clientY - r.top) * cv.height / r.height;
+  });
+
+  const S = { loss: 5, lat: 60, jit: 15, bots: 12 };
+  const opt = () => ({ pred: $('t-pred').checked, interp: $('t-interp').checked,
+    truth: $('l-truth').checked, client: $('l-client').checked, self: $('l-self').checked });
+  function applyNet() {
+    $('o-loss').textContent = S.loss + '%'; $('o-lat').textContent = S.lat + ' ms'; $('o-jit').textContent = '+0..' + S.jit + ' ms';
+    $('o-bots').textContent = S.bots;
+    M._demo_set_conditioner(S.loss / 100, S.lat, S.jit);
+    M._demo_set_bots(S.bots);
+    M._demo_set_lag_compensation($('t-lag').checked ? 1 : 0);
+  }
+  for (const [id, k] of [['loss','loss'],['lat','lat'],['jit','jit'],['bots','bots']]) {
+    $(id).addEventListener('input', () => { S[k] = +$(id).value; applyNet(); });
+  }
+  $('t-lag').addEventListener('change', applyNet);
+  document.querySelectorAll('[data-p]').forEach(b => b.addEventListener('click', () => {
+    const [l, a, j] = b.dataset.p.split(',').map(Number);
+    S.loss = l; S.lat = a; S.jit = j; $('loss').value = l; $('lat').value = a; $('jit').value = j; applyNet();
+  }));
+  applyNet();
+
+  // ---- charts: 10 s of history sampled at ~20 Hz
+  const N = 200;
+  const mk = (id, color, max, ref) => ({ cv: $('c-' + id), color, max, ref, data: [], scale: max });
+  const ch = { rtt: mk('rtt', '#6aa8ff', 50), loss: mk('loss', '#ff7a8a', 5), rec: mk('rec', '#4fd1a5', 5), tick: mk('tick', '#e8b84a', 1) };
+  function push(c, v) { c.data.push(v); if (c.data.length > N) c.data.shift(); }
+  function draw(c) {
+    const g = c.cv.getContext('2d'), w = c.cv.width, h = c.cv.height;
+    g.clearRect(0, 0, w, h);
+    let m = Math.max(c.max, ...c.data, c.ref || 0) * 1.1;
+    c.scale += (m - c.scale) * 0.2; m = c.scale;
+    g.strokeStyle = '#243040'; g.lineWidth = 1; g.beginPath();
+    for (let i = 1; i < 4; i++) { const y = h * i / 4 + .5; g.moveTo(0, y); g.lineTo(w, y); }
+    g.stroke();
+    if (c.ref) { g.strokeStyle = '#8896a8'; g.setLineDash([4, 4]); g.beginPath(); const y = h - c.ref / m * h; g.moveTo(0, y); g.lineTo(w, y); g.stroke(); g.setLineDash([]); }
+    g.strokeStyle = c.color; g.lineWidth = 1.5; g.beginPath();
+    c.data.forEach((v, i) => { const x = i / (N - 1) * w, y = h - Math.min(v / m, 1) * h; i ? g.lineTo(x, y) : g.moveTo(x, y); });
+    g.stroke();
+    g.fillStyle = '#8896a8'; g.font = '10px system-ui'; g.fillText(m.toFixed(m < 10 ? 1 : 0), 3, 10);
+  }
+
+  // ---- state for derived metrics
+  let prev = null, lastSample = 0, lossWin = [], recWin = [], snapWin = [], byteWin = [];
+  const win = (arr, t, v, span) => { arr.push([t, v]); while (arr.length > 2 && t - arr[0][0] > span) arr.shift(); return arr; };
+
+  function circle(x, y, r, fill, stroke, dash) {
+    ctx.beginPath(); ctx.arc(x, y, Math.max(r, 1.5), 0, 6.2832);
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.setLineDash(dash || []); ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]); }
+  }
+
+  let lastFrameT = performance.now();
+  function frame() {
+    const t = performance.now();
+    if (t - lastFrameT > 2000) { // tab was hidden: restart so clients do not sit in a timeout
+      M._demo_init(); applyNet();
+    }
+    lastFrameT = t;
+    const o = opt();
+    const ptr = M._demo_step() >> 2;
+    const len = M._demo_frame_len();
+    const f = M.HEAPF32.subarray(ptr, ptr + len);
+    const ready = f[2] === 1;
+
+    // layout of the frame: header, server players, food, remote players
+    let i = H;
+    const nS = f[i++], srv = i; i += nS * 4;
+    const nF = f[i++], food = i; i += nF * 2;
+    const nR = f[i++], rem = i;
+
+    const selfId = f[1];
+    let tx = 0, ty = 0, have = false;
+    for (let k = 0; k < nS; k++) if (f[srv + k * 4] === selfId) { tx = f[srv + k * 4 + 1]; ty = f[srv + k * 4 + 2]; have = true; }
+    const shown = ready ? (o.pred ? { x: f[3], y: f[4] } : (f[8] ? { x: f[6], y: f[7] } : { x: f[3], y: f[4] })) : null;
+    const cam = shown || (have ? { x: tx, y: ty } : { x: WORLD / 2, y: WORLD / 2 });
+    const W = cv.width, Hh = cv.height;
+    const sx = x => (x - cam.x) * SCALE + W / 2, sy = y => (y - cam.y) * SCALE + Hh / 2;
+    if (ready) M._demo_set_target(cam.x + (mouse.x - W / 2) / SCALE, cam.y + (mouse.y - Hh / 2) / SCALE);
+
+    ctx.fillStyle = '#0b0f14'; ctx.fillRect(0, 0, W, Hh);
+    ctx.strokeStyle = '#18212c'; ctx.lineWidth = 1; ctx.beginPath();
+    const step = 100;
+    for (let gx = Math.floor((cam.x - W / 2 / SCALE) / step) * step; gx < cam.x + W / 2 / SCALE; gx += step) { const x = sx(gx) + .5; ctx.moveTo(x, 0); ctx.lineTo(x, Hh); }
+    for (let gy = Math.floor((cam.y - Hh / 2 / SCALE) / step) * step; gy < cam.y + Hh / 2 / SCALE; gy += step) { const y = sy(gy) + .5; ctx.moveTo(0, y); ctx.lineTo(W, y); }
+    ctx.stroke();
+    ctx.strokeStyle = '#7a3b3b'; ctx.lineWidth = 2; ctx.strokeRect(sx(0), sy(0), WORLD * SCALE, WORLD * SCALE);
+
+    ctx.fillStyle = '#31506b';
+    for (let k = 0; k < nF; k++) { const x = sx(f[food + k * 2]), y = sy(f[food + k * 2 + 1]); if (x > -5 && x < W + 5 && y > -5 && y < Hh + 5) ctx.fillRect(x - 1.5, y - 1.5, 3, 3); }
+    if (ready) circle(sx(cam.x), sy(cam.y), 600 * SCALE, null, '#26323f', [3, 6]); // interest-management radius
+
+    if (o.truth) for (let k = 0; k < nS; k++) {
+      const id = f[srv + k * 4];
+      circle(sx(f[srv + k * 4 + 1]), sy(f[srv + k * 4 + 2]), f[srv + k * 4 + 3] * SCALE, null, 'rgba(232,184,74,.85)', id === selfId ? null : [4, 3]);
+    }
+    if (o.client) for (let k = 0; k < nR; k++) {
+      const b = rem + k * 6;
+      const x = o.interp ? f[b + 3] : f[b + 1], y = o.interp ? f[b + 4] : f[b + 2];
+      circle(sx(x), sy(y), f[b + 5] * SCALE, o.interp ? 'rgba(106,168,255,.55)' : 'rgba(255,122,138,.55)', null);
+    }
+    if (o.self && shown) {
+      circle(sx(shown.x), sy(shown.y), f[5] * SCALE, 'rgba(79,209,165,.75)', '#4fd1a5');
+      if (o.pred && have) { // gap between prediction and server truth
+        ctx.strokeStyle = '#4fd1a5'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(sx(shown.x), sy(shown.y)); ctx.lineTo(sx(tx), sy(ty)); ctx.stroke();
+      }
+    }
+    ctx.fillStyle = '#8896a8'; ctx.font = '12px system-ui';
+    ctx.fillText(ready ? 'tick ' + f[0] + '  ' + nS + ' players on server  ' + nR + ' visible to you' : 'connecting / joining...', 10, 18);
+
+    // ---- metrics
+    if (t - lastSample > 50) {
+      lastSample = t;
+      win(lossWin, t, [f[10], f[11]], 2000);
+      win(recWin, t, [f[12], f[13]], 1500);
+      win(snapWin, t, [f[17], f[18]], 1000);
+      const lw = lossWin[0], ln = lossWin[lossWin.length - 1];
+      const loss = ln[1][1] - lw[1][1] > 0 ? 100 * (ln[1][0] - lw[1][0]) / (ln[1][1] - lw[1][1]) : 0;
+      const rw = recWin[0], rn = recWin[recWin.length - 1];
+      const rec = rn[1][0] - rw[1][0] > 0 ? (rn[1][1] - rw[1][1]) / (rn[1][0] - rw[1][0]) : 0;
+      const sw = snapWin[0], sn = snapWin[snapWin.length - 1];
+      const dts = (sn[0] - sw[0]) / 1000 || 1;
+      push(ch.rtt, f[9]); push(ch.loss, loss); push(ch.rec, rec); push(ch.tick, f[15] / 1000);
+      ch.loss.ref = S.loss;
+      $('v-rtt').textContent = f[9].toFixed(0) + ' ms'; $('v-loss').textContent = loss.toFixed(1) + '% (set ' + S.loss + '%)';
+      $('v-rec').textContent = rec.toFixed(2); $('v-tick').textContent = (f[15] / 1000).toFixed(2) + ' ms';
+      $('stats').textContent = 'snapshots/s: ' + ((sn[1][0] - sw[1][0]) / dts).toFixed(0) + '   downstream: ' + ((sn[1][1] - sw[1][1]) * 8 / 1000 / dts).toFixed(0) + ' kbit/s   clients: ' + f[16] + '   deaths: ' + f[19];
+      $('status').textContent = ready ? 'Running: WebAssembly build of the C++ server and clients (' + f[16] + ' connected).' : 'Handshake in progress...';
+    }
+    for (const k in ch) draw(ch[k]);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

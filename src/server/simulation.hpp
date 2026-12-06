@@ -56,6 +56,7 @@ class Simulation {
   void on_input(uint32_t session, const InputCmd* cmds, size_t n, uint32_t ack_tick);
 
   void tick(std::vector<SimOut>& out);
+  void set_lag_compensation(bool on) { cfg_.lag_compensation = on; }
 
   uint32_t tick_number() const { return tick_; }
   const WorldSnapshot& latest() const { return ring_[tick_ % kSnapshotRing]; }

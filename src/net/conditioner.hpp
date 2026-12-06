@@ -26,6 +26,13 @@ class Conditioner {
 
   explicit Conditioner(const ConditionerConfig& cfg) : cfg_(cfg), rng_(cfg.seed) {}
 
+  // Live re-tuning (keeps queued packets and the RNG state).
+  void set_config(const ConditionerConfig& cfg) {
+    const uint64_t seed = cfg_.seed;
+    cfg_ = cfg;
+    cfg_.seed = seed;
+  }
+
   // Returns false if the packet was dropped.
   bool submit(Pkt p, Clock::time_point now) {
     ++submitted_;

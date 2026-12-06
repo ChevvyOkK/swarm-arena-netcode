@@ -38,8 +38,15 @@ Server::~Server() { stop(); }
 
 bool Server::start() {
   if (running_.load()) return true;
-  if (!transport_.open(cfg_.port)) return false;
+  const bool manual = cfg_.memnet != nullptr;
+  if (!(manual ? transport_.open_mem(*cfg_.memnet, cfg_.port) : transport_.open(cfg_.port))) {
+    return false;
+  }
   epoch_ = Clock::now();
+  if (manual) {
+    running_.store(true);
+    return true;
+  }
   tick_us_.reserve(200000);
   running_.store(true);
   io_thread_ = std::thread([this] { io_loop(); });
@@ -76,22 +83,42 @@ uint64_t Server::token_for(const Endpoint& ep, uint64_t nonce, uint64_t b) const
 // ---------------------------------------------------------------- I/O thread
 
 void Server::io_loop() {
-  std::vector<uint8_t> buf;
-  Endpoint from;
   auto next_service = Clock::now();
   while (running_.load()) {
     transport_.wait_readable(1);
-    auto now = Clock::now();
-    while (transport_.recv_from(buf, from)) handle_datagram(buf, from, now);
-    in_box_.flush();
-    drain_out(now);
-    transport_.flush();
-    now = Clock::now();
-    if (now >= next_service) {
-      service(now);
-      next_service = now + std::chrono::milliseconds(5);
-    }
+    io_step(next_service);
   }
+}
+
+void Server::io_step(Clock::time_point& next_service) {
+  Endpoint from;
+  auto now = Clock::now();
+  while (transport_.recv_from(io_buf_, from)) handle_datagram(io_buf_, from, now);
+  in_box_.flush();
+  drain_out(now);
+  transport_.flush();
+  now = Clock::now();
+  if (now >= next_service) {
+    service(now);
+    next_service = now + std::chrono::milliseconds(5);
+  }
+}
+
+void Server::pump() {
+  if (!running_.load() || !cfg_.memnet) return;
+  const auto dt = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(kTickDt));
+  if (!manual_started_) {
+    manual_started_ = true;
+    io_next_service_ = sim_next_tick_ = Clock::now();
+  }
+  io_step(io_next_service_);
+  auto now = Clock::now();
+  if (now > sim_next_tick_ + 5 * dt) sim_next_tick_ = now;  // resynchronize after a stall
+  while (now >= sim_next_tick_) {
+    sim_step();
+    sim_next_tick_ += dt;
+  }
+  io_step(io_next_service_);  // send the snapshots just produced
 }
 
 void Server::handle_datagram(const std::vector<uint8_t>& buf, const Endpoint& from,
@@ -304,65 +331,70 @@ void Server::build_snapshot(const ClientView& c, const WorldSnapshot& cur, OutMs
   encode_snapshot(w, h, vis, base);
 }
 
+void Server::sim_step() {
+  const auto t0 = Clock::now();
+
+  SimEvent ev;
+  while (in_q_.pop(ev)) {
+    switch (ev.kind) {
+      case SimEvent::Join:
+        sim_.on_join(ev.session, ev.name, ev.resume_key, sim_outs_);
+        break;
+      case SimEvent::Leave:
+        sim_.on_leave(ev.session, ev.park, sim_outs_);
+        break;
+      case SimEvent::Input:
+        sim_.on_input(ev.session, ev.inputs, ev.n_inputs, ev.ack_tick);
+        break;
+    }
+  }
+
+  sim_.tick(sim_outs_);
+
+  for (SimOut& o : sim_outs_) {
+    OutMsg m;
+    m.kind = o.kind == SimOut::Kick ? OutMsg::Kick : OutMsg::Reliable;
+    m.session = o.session;
+    m.rel_type = o.type;
+    m.data = std::move(o.data);
+    out_box_.send(std::move(m));
+  }
+  sim_outs_.clear();
+
+  // Per-client snapshot serialization; the simulation is not mutated while
+  // the pool runs, so concurrent reads of the snapshot ring are safe.
+  sim_.clients(sim_clients_);
+  sim_msgs_.resize(sim_clients_.size());
+  const WorldSnapshot& cur = sim_.latest();
+  pool_.parallel_for(sim_clients_.size(), [&](size_t b, size_t e) {
+    for (size_t i = b; i < e; ++i) build_snapshot(sim_clients_[i], cur, sim_msgs_[i]);
+  });
+  for (OutMsg& m : sim_msgs_) out_box_.send(std::move(m));
+  out_box_.flush();
+
+  const auto t1 = Clock::now();
+  const float us = std::chrono::duration<float, std::micro>(t1 - t0).count();
+  last_tick_us_.store(us);
+  if (!cfg_.memnet) {
+    tick_us_.push_back(us);
+    ticks_recorded_.store(tick_us_.size());
+  }
+
+  if (cfg_.publish_snapshots) {
+    std::lock_guard<std::mutex> lk(pub_m_);
+    published_.push_back(sim_.latest());
+    if (published_.size() > kSnapshotRing) published_.pop_front();
+  }
+  tick_.store(sim_.tick_number());  // after publishing: current_tick() is always queryable
+}
+
 void Server::sim_loop() {
   const auto dt = std::chrono::duration_cast<Clock::duration>(
       std::chrono::duration<double>(kTickDt));
-  std::vector<SimOut> outs;
-  std::vector<ClientView> clients;
-  std::vector<OutMsg> msgs;
   auto next = Clock::now();
 
   while (running_.load()) {
-    const auto t0 = Clock::now();
-
-    SimEvent ev;
-    while (in_q_.pop(ev)) {
-      switch (ev.kind) {
-        case SimEvent::Join:
-          sim_.on_join(ev.session, ev.name, ev.resume_key, outs);
-          break;
-        case SimEvent::Leave:
-          sim_.on_leave(ev.session, ev.park, outs);
-          break;
-        case SimEvent::Input:
-          sim_.on_input(ev.session, ev.inputs, ev.n_inputs, ev.ack_tick);
-          break;
-      }
-    }
-
-    sim_.tick(outs);
-
-    for (SimOut& o : outs) {
-      OutMsg m;
-      m.kind = o.kind == SimOut::Kick ? OutMsg::Kick : OutMsg::Reliable;
-      m.session = o.session;
-      m.rel_type = o.type;
-      m.data = std::move(o.data);
-      out_box_.send(std::move(m));
-    }
-    outs.clear();
-
-    // Per-client snapshot serialization; the simulation is not mutated while
-    // the pool runs, so concurrent reads of the snapshot ring are safe.
-    sim_.clients(clients);
-    msgs.resize(clients.size());
-    const WorldSnapshot& cur = sim_.latest();
-    pool_.parallel_for(clients.size(), [&](size_t b, size_t e) {
-      for (size_t i = b; i < e; ++i) build_snapshot(clients[i], cur, msgs[i]);
-    });
-    for (OutMsg& m : msgs) out_box_.send(std::move(m));
-    out_box_.flush();
-
-    const auto t1 = Clock::now();
-    tick_us_.push_back(std::chrono::duration<float, std::micro>(t1 - t0).count());
-    ticks_recorded_.store(tick_us_.size());
-
-    if (cfg_.publish_snapshots) {
-      std::lock_guard<std::mutex> lk(pub_m_);
-      published_.push_back(sim_.latest());
-      if (published_.size() > kSnapshotRing) published_.pop_front();
-    }
-    tick_.store(sim_.tick_number());  // after publishing: current_tick() is always queryable
+    sim_step();
 
     // Fixed-rate pacing without drift; if we fall far behind, resynchronize
     // instead of bursting ticks.

@@ -27,6 +27,7 @@ class Client {
     ConditionerConfig conditioner;
     int timeout_ms = 2000;
     uint64_t seed = 1;
+    MemNet* memnet = nullptr;  // in-memory network instead of a UDP socket (WebAssembly demo)
   };
 
   enum class State { Disconnected, Requesting, Challenged, Connected };
@@ -45,7 +46,8 @@ class Client {
 
   explicit Client(const Config& cfg);
 
-  bool open() { return transport_.open(0); }
+  bool open() { return cfg_.memnet ? transport_.open_mem(*cfg_.memnet, 0) : transport_.open(0); }
+  void set_conditioner(const ConditionerConfig& c) { transport_.set_conditioner(c); }
   void update(Clock::time_point now);
   void disconnect();
 

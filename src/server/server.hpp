@@ -57,6 +57,9 @@ class Server {
     bool lag_compensation = true;
     size_t serialize_threads = 0;   // 0 = serialize snapshots on the simulation thread
     bool publish_snapshots = false; // keep a copy of recent snapshots for tests/tools
+    // Single-threaded hosts (WebAssembly demo): serve from an in-memory network and
+    // run both loops from the caller via pump() instead of starting threads.
+    MemNet* memnet = nullptr;
     uint64_t seed = 1;
   };
 
@@ -67,6 +70,13 @@ class Server {
 
   bool start();
   void stop();
+  // Manual mode (Config::memnet set): runs one I/O pass and every simulation
+  // tick that is due, on the calling thread.
+  void pump();
+  // Manual mode only (no other thread may be running the server).
+  const Simulation& simulation() const { return sim_; }
+  void set_lag_compensation(bool on) { sim_.set_lag_compensation(on); }
+  float last_tick_us() const { return last_tick_us_.load(); }
   uint16_t port() const { return transport_.local_port(); }
 
   size_t connection_count() const { return conn_count_.load(); }
@@ -93,6 +103,8 @@ class Server {
 
   void io_loop();
   void sim_loop();
+  void io_step(Clock::time_point& next_service);
+  void sim_step();
   void handle_datagram(const std::vector<uint8_t>& buf, const Endpoint& from, Clock::time_point now);
   void handle_data(Peer& peer, ByteReader& r, Clock::time_point now);
   void drain_out(Clock::time_point now);
@@ -121,6 +133,13 @@ class Server {
   Simulation sim_;
   ThreadPool pool_;
   std::vector<float> tick_us_;
+  std::vector<SimOut> sim_outs_;
+  std::vector<ClientView> sim_clients_;
+  std::vector<OutMsg> sim_msgs_;
+  std::vector<uint8_t> io_buf_;
+  Clock::time_point io_next_service_, sim_next_tick_;
+  bool manual_started_ = false;
+  std::atomic<float> last_tick_us_{0.0f};
 
   std::atomic<size_t> conn_count_{0};
   std::atomic<uint32_t> tick_{0};

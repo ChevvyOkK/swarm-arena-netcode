@@ -1,5 +1,7 @@
 #include "transport.hpp"
 
+#include <algorithm>
+
 namespace sa {
 
 namespace {
@@ -15,16 +17,49 @@ Transport::Transport(const ConditionerConfig& cfg)
       in_(with_seed(cfg, 0x1111)),
       out_(with_seed(cfg, 0x2222)) {}
 
-void Transport::raw_send(const Datagram& d) {
-  if (sock_.send_to(d.peer, d.data.data(), d.data.size())) {
-    bytes_sent_.fetch_add(d.data.size(), std::memory_order_relaxed);
-    packets_sent_.fetch_add(1, std::memory_order_relaxed);
+Transport::~Transport() {
+  if (mem_) mem_->unbind(mem_ep_);
+}
+
+bool Transport::open_mem(MemNet& net, uint16_t port) {
+  if (!net.bind(port, mem_ep_)) return false;
+  mem_ = &net;
+  return true;
+}
+
+void Transport::set_conditioner(const ConditionerConfig& cfg) {
+  in_.set_config(with_seed(cfg, 0x1111));
+  out_.set_config(with_seed(cfg, 0x2222));
+  conditioned_ = true;
+}
+
+// Sends one datagram on the underlying medium (UDP socket or in-memory network).
+void Transport::emit(const Endpoint& to, const std::vector<uint8_t>& data) {
+  if (mem_) {
+    mem_->send(mem_ep_, to, data);
+  } else {
+    sock_.send_to(to, data.data(), data.size());
   }
+}
+
+int Transport::raw_recv(uint8_t* buf, size_t cap, Endpoint& from) {
+  if (!mem_) return sock_.recv_from(buf, cap, from);
+  std::vector<uint8_t> d;
+  if (!mem_->recv(mem_ep_, d, from)) return -1;
+  if (d.size() > cap) d.resize(cap);
+  std::copy(d.begin(), d.end(), buf);
+  return static_cast<int>(d.size());
+}
+
+void Transport::raw_send(const Datagram& d) {
+  emit(d.peer, d.data);
+  bytes_sent_.fetch_add(d.data.size(), std::memory_order_relaxed);
+  packets_sent_.fetch_add(1, std::memory_order_relaxed);
 }
 
 void Transport::send_to(const Endpoint& to, const std::vector<uint8_t>& data) {
   if (!conditioned_) {
-    sock_.send_to(to, data.data(), data.size());
+    emit(to, data);
     bytes_sent_.fetch_add(data.size(), std::memory_order_relaxed);
     packets_sent_.fetch_add(1, std::memory_order_relaxed);
     return;
@@ -43,7 +78,7 @@ void Transport::flush() {
 bool Transport::recv_from(std::vector<uint8_t>& buf, Endpoint& from) {
   if (!conditioned_) {
     uint8_t raw[kRecvBuffer];
-    const int n = sock_.recv_from(raw, sizeof(raw), from);
+    const int n = raw_recv(raw, sizeof(raw), from);
     if (n < 0) return false;
     buf.assign(raw, raw + n);
     bytes_recv_.fetch_add(static_cast<uint64_t>(n), std::memory_order_relaxed);
@@ -54,7 +89,7 @@ bool Transport::recv_from(std::vector<uint8_t>& buf, Endpoint& from) {
   uint8_t tmp[kRecvBuffer];
   Endpoint ep;
   int n;
-  while ((n = sock_.recv_from(tmp, sizeof(tmp), ep)) >= 0) {
+  while ((n = raw_recv(tmp, sizeof(tmp), ep)) >= 0) {
     in_.submit(Datagram{ep, std::vector<uint8_t>(tmp, tmp + n)}, now);
   }
   Datagram d;
@@ -69,6 +104,7 @@ bool Transport::recv_from(std::vector<uint8_t>& buf, Endpoint& from) {
 }
 
 bool Transport::wait_readable(int timeout_ms) {
+  if (mem_) return true;  // single-threaded host: never blocks
   if (conditioned_ && (in_.pending() > 0 || out_.pending() > 0)) {
     return sock_.wait_readable(timeout_ms > 1 ? 1 : timeout_ms);
   }
