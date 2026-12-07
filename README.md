@@ -4,6 +4,11 @@ English · [Русский](README.ru.md)
 
 [![CI](https://github.com/ChevvyOkK/swarm-arena-netcode/actions/workflows/ci.yml/badge.svg)](https://github.com/ChevvyOkK/swarm-arena-netcode/actions/workflows/ci.yml)
 
+[![Live demo: the C++ server and client compiled to WebAssembly; packet loss raised to 20% and latency to 150 ms, client-side prediction switched off and on.](docs/media/demo.webp)](docs/media/demo.mp4)
+
+*Live demo: the C++ server and client compiled to WebAssembly; packet loss raised to 20% and latency to 150 ms, client-side prediction switched off and on.*
+
+
 An authoritative game server in **C++20** over **UDP**: a custom binary protocol with packet numbers and acknowledgements, a reliable channel for join/leave, delta snapshots with interest management, a 30 Hz tick, a headless client with **client-side prediction + server reconciliation**, interpolation (100 ms buffer) and **lag compensation**, a network simulator (loss, delay, jitter) and integration tests that run the server and bots at 0%, 5% and 20% packet loss.
 
 This is the second generation of the [swarm-arena](https://github.com/ChevvyOkK/swarm-arena-server) project: the game rules (an agar.io-like world: food, growth, eating smaller players, a big player is slower) come from the Rust/WebSocket version, and the network layer is written anew. Instead of TCP/WebSocket with JSON at 20 Hz, this version uses UDP, a binary format and 30 Hz.

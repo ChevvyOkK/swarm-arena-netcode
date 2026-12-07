@@ -4,6 +4,11 @@
 
 [![CI](https://github.com/ChevvyOkK/swarm-arena-netcode/actions/workflows/ci.yml/badge.svg)](https://github.com/ChevvyOkK/swarm-arena-netcode/actions/workflows/ci.yml)
 
+[![Живая демо: C++-сервер и клиент, собранные в WebAssembly; потери пакетов 20%, задержка 150 мс, предсказание на клиенте выключается и включается.](docs/media/demo.webp)](docs/media/demo.mp4)
+
+*Живая демо: C++-сервер и клиент, собранные в WebAssembly; потери пакетов 20%, задержка 150 мс, предсказание на клиенте выключается и включается.*
+
+
 Авторитарный игровой сервер на **C++20** поверх **UDP**: собственный бинарный протокол с номерами пакетов и подтверждениями, надёжный канал для join/leave, дельта-снапшоты с interest management, тик 30 Гц, headless-клиент с **client-side prediction + server reconciliation**, интерполяцией (буфер 100 мс) и **lag compensation**, симулятор сети (потери, задержка, джиттер) и интеграционные тесты, которые гоняют сервер и ботов при 0%, 5% и 20% потерь.
 
 Это второе поколение проекта [swarm-arena](https://github.com/ChevvyOkK/swarm-arena-server): правила игры (агарио-подобный мир: еда, рост, поедание более мелких, большой игрок медленнее) взяты из версии на Rust/WebSocket, а сетевой слой написан заново. Вместо TCP/WebSocket с JSON и 20 Гц здесь UDP, бинарный формат и 30 Гц.
